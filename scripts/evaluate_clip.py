@@ -32,7 +32,8 @@ def configs():
     for k in (1, 2, 4):
         for s in SEEDS:
             cfgs.append(Config(f"fs{k}_visual_only", shots=k, use_text=False, seed=s))
-            cfgs.append(Config(f"fs{k}", shots=k, seed=s))            # text + visual (final few-shot)
+            cfgs.append(Config(f"fs{k}", shots=k, seed=s))            # text + visual, plain mean
+            cfgs.append(Config(f"fs{k}_calibrated", shots=k, fusion="calibrated", seed=s))
     return cfgs
 
 
@@ -56,22 +57,34 @@ def main():
     ap.add_argument("--cache", default="cache")
     ap.add_argument("--out", default="results/clip_results.csv")
     ap.add_argument("--categories", nargs="*", default=CATEGORIES)
+    ap.add_argument("--only", nargs="*", default=None,
+                    help="score only these config names and merge into the existing CSVs")
     args = ap.parse_args()
 
     rows, defect_rows = [], []
-    per_defect = {"zs_ensemble_multi": 0, "fs4": 0}   # config -> seed to break down
+    per_defect = {"zs_ensemble_multi": 0, "fs4": 0, "fs4_visual_only": 0,
+                  "fs4_calibrated": 0}                # config -> seed to break down
+    out, dout = Path(args.out), Path(args.out).with_name("clip_per_defect.csv")
+    keep, dkeep = pd.DataFrame(), pd.DataFrame()
+    if args.only:
+        keep = pd.read_csv(out)
+        keep = keep[~keep.config.isin(args.only)]
+        if dout.exists():
+            dkeep = pd.read_csv(dout)
+            dkeep = dkeep[~dkeep.config.isin(args.only)]
     for cat in args.categories:
         cache = torch.load(Path(args.cache) / f"{cat}.pt", weights_only=False)
         masks = np.stack([load_mask(it["mask"]) for it in cache["test"]])
-        for cfg in tqdm(configs(), desc=cat):
+        todo = [c for c in configs() if not args.only or c.name in args.only]
+        for cfg in tqdm(todo, desc=cat):
             scores, maps = score_category(cache, cfg)
             m = evaluate(cache, scores, maps, masks)
             rows.append({"category": cat, "config": cfg.name, "seed": cfg.seed, **m})
             if per_defect.get(cfg.name) == cfg.seed:
                 defect_rows += per_defect_metrics(cache, cat, cfg.name, scores, maps, masks)
-        pd.DataFrame(rows).to_csv(args.out, index=False)   # save as we go
-        pd.DataFrame(defect_rows).to_csv(Path(args.out).with_name("clip_per_defect.csv"),
-                                         index=False)
+    # write once at the end so a crash never leaves a half-merged file
+    pd.concat([keep, pd.DataFrame(rows)]).to_csv(out, index=False)
+    pd.concat([dkeep, pd.DataFrame(defect_rows)]).to_csv(dout, index=False)
     print(f"wrote {args.out}")
 
 

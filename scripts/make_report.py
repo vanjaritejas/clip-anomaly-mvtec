@@ -14,10 +14,13 @@ ABLATION_ORDER = [
     ("zs_ensemble_s4", "  ensemble, 7x7 windows only"),
     ("zs_ensemble_multi", "+ multi-scale (3x3 + 5x5 + 7x7)  **= zero-shot CLIP**"),
     ("fs1_visual_only", "1-shot, visual memory only"),
-    ("fs1", "1-shot, text + visual memory"),
-    ("fs2", "2-shot, text + visual memory"),
+    ("fs1", "1-shot, text + visual memory (plain mean)"),
+    ("fs1_calibrated", "1-shot, text + visual memory (calibrated)"),
+    ("fs2", "2-shot, text + visual memory (plain mean)"),
+    ("fs2_calibrated", "2-shot, text + visual memory (calibrated)"),
     ("fs4_visual_only", "4-shot, visual memory only"),
-    ("fs4", "4-shot, text + visual memory  **= few-shot CLIP**"),
+    ("fs4", "4-shot, text + visual memory (plain mean)"),
+    ("fs4_calibrated", "4-shot, text + visual memory (calibrated)"),
 ]
 
 
@@ -46,10 +49,10 @@ def main():
 
     pc_path = R / "patchcore_results.csv"
     pc = pd.read_csv(pc_path).set_index("category") if pc_path.exists() else None
-    zs, fs, fv = (per_cat.loc["zs_ensemble_multi"], per_cat.loc["fs4"],
+    zs, fs, fv = (per_cat.loc["zs_ensemble_multi"], per_cat.loc["fs4_calibrated"],
                   per_cat.loc["fs4_visual_only"])
     lines += ["\n## Per-category results (Image AUROC / Pixel AUROC, %)\n",
-              "| Category | Zero-shot CLIP | 4-shot CLIP (text + visual) | 4-shot CLIP (visual only) "
+              "| Category | Zero-shot CLIP | 4-shot CLIP (text + visual, calibrated) | 4-shot CLIP (visual only) "
               "| PatchCore (full train set) |",
               "|---|---|---|---|---|"]
     for cat in zs.index:
@@ -66,16 +69,19 @@ def main():
     if pd_path.exists():
         dfd = pd.read_csv(pd_path)
         z = dfd[dfd.config == "zs_ensemble_multi"].sort_values("pixel_auroc").head(10)
-        f4 = dfd[dfd.config == "fs4"].set_index(["category", "defect"])
+        f4 = dfd[dfd.config == "fs4_calibrated"].set_index(["category", "defect"])
         lines += ["\n## Hardest defect types for zero-shot CLIP (lowest pixel AUROC)\n",
-                  "| Category / defect | # images | Zero-shot image / pixel | 4-shot (text + visual) image / pixel |",
-                  "|---|---|---|---|"]
+                  "| Category / defect | # images | Zero-shot image / pixel | 4-shot calibrated image / pixel | 4-shot visual-only image / pixel |",
+                  "|---|---|---|---|---|"]
+        fvd = dfd[dfd.config == "fs4_visual_only"].set_index(["category", "defect"])
         for _, r in z.iterrows():
             k = (r.category, r.defect)
             fs_s = (f"{pct(f4.loc[k, 'image_auroc'])} / {pct(f4.loc[k, 'pixel_auroc'])}"
                     if k in f4.index else "–")
+            fv_s = (f"{pct(fvd.loc[k, 'image_auroc'])} / {pct(fvd.loc[k, 'pixel_auroc'])}"
+                    if k in fvd.index else "–")
             lines.append(f"| {r.category} / {r.defect} | {r.n} | {pct(r.image_auroc)} / "
-                         f"{pct(r.pixel_auroc)} | {fs_s} |")
+                         f"{pct(r.pixel_auroc)} | {fs_s} | {fv_s} |")
 
     text = "\n".join(lines) + "\n"
     (R / "tables.md").write_text(text)
@@ -84,7 +90,7 @@ def main():
     # Headline numbers for the resume line
     head = (f"Zero-shot CLIP: {pct(zs.image_auroc.mean())} image AUROC / "
             f"{pct(zs.pixel_auroc.mean())} pixel AUROC\n"
-            f"4-shot CLIP (text + visual): {pct(fs.image_auroc.mean())} / {pct(fs.pixel_auroc.mean())}\n"
+            f"4-shot CLIP (calibrated):    {pct(fs.image_auroc.mean())} / {pct(fs.pixel_auroc.mean())}\n"
             f"4-shot CLIP (visual only):   {pct(fv.image_auroc.mean())} / {pct(fv.pixel_auroc.mean())}\n")
     if pc is not None:
         head += f"PatchCore:      {pct(pc.image_auroc.mean())} / {pct(pc.pixel_auroc.mean())}\n"
