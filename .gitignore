@@ -1,0 +1,8 @@
+.venv/
+data/
+cache/
+runs/
+results/*.pt
+__pycache__/
+*.pyc
+.DS_Store

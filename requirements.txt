@@ -1,0 +1,11 @@
+torch>=2.2
+torchvision
+open_clip_torch>=2.24
+anomalib[core]>=2.0
+scikit-learn
+scipy
+numpy
+pandas
+pillow
+matplotlib
+tqdm
